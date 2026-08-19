@@ -183,18 +183,6 @@
   }
   .empty h2 b{color:var(--r-blue);font-weight:600}
   .empty p{color:var(--muted);margin:0 0 22px}
-  .starters{display:grid;gap:9px;margin:0 0 24px}
-  .starter{
-    text-align:left;background:var(--surface);border:1px solid var(--line);
-    padding:12px 14px;border-radius:8px;cursor:pointer;font-size:13.5px;font-weight:500;
-    display:flex;gap:12px;align-items:center;transition:border-color .15s,box-shadow .15s,transform .15s;
-  }
-  .starter:hover{border-color:var(--r-blue);box-shadow:0 3px 12px rgba(11,99,206,.1);transform:translateY(-1px)}
-  .starter u{
-    font-family:var(--mono);font-size:9.5px;letter-spacing:.1em;text-decoration:none;
-    text-transform:uppercase;color:var(--r-blue-dark);background:var(--r-tint);
-    padding:4px 8px;border-radius:5px;flex:0 0 auto;
-  }
   .notice{
     display:flex;gap:11px;background:var(--canvas);border:1px solid var(--line-soft);
     border-radius:8px;padding:12px 14px;font-size:12.5px;color:var(--muted);
@@ -283,7 +271,6 @@
     nav{display:none}
     .thread{padding:22px 18px}
     .empty h2{font-size:23px}
-    .starter u{display:none}
     .foot-in{grid-template-columns:1fr;gap:22px}
   }
 </style>
@@ -358,17 +345,10 @@
       </section>
 
       <section>
-        <span class="lbl">Engine</span>
-        <select id="provider">
-          <option value="anthropic">Claude — no key needed here</option>
-          <option value="gemini">Google Gemini — free tier</option>
-          <option value="groq">Groq — free tier</option>
-          <option value="openrouter">OpenRouter — free models</option>
-        </select>
-        <input class="txt" id="model" spellcheck="false" aria-label="Model">
-        <input class="txt hidden" id="key" type="password" spellcheck="false" autocomplete="off" placeholder="Paste your free API key" aria-label="API key">
-        <p class="wl-hint" id="engHint">Runs on the key supplied by this preview environment.</p>
-        <div class="keyline hidden" id="keyWarn"><b>Key stays in this tab only</b></div>
+        <span class="lbl">Engine · OpenRouter</span>
+        <input class="txt" id="model" spellcheck="false" aria-label="Model" style="margin-top:0">
+        <input class="txt" id="key" type="password" spellcheck="false" autocomplete="off" placeholder="OpenRouter API key" aria-label="API key">
+        <p class="wl-hint" id="engHint">Free model IDs rotate weekly, so this defaults to the auto-router. Any slug from openrouter.ai/models works.</p>
       </section>
 
       <section>
@@ -382,12 +362,7 @@
           <span class="pill"><i></i>Consult desk open</span>
           <h2>A second opinion on the <b>question</b>, not on the patient.</h2>
           <p>Describe the finding, the protocol problem, or the guideline you are trying to pin down. Answers are written peer-to-peer for reporting radiologists: they name the classification systems and editions behind them, flag the mimics, and say where practice genuinely varies.</p>
-          <div class="starters" id="starters">
-            <button class="starter" data-q="Post-treatment glioma follow-up: how do I separate pseudoprogression from true progression on MRI, and where do perfusion and diffusion actually change management?"><u>Neuro</u>Pseudoprogression vs true progression in treated glioma</button>
-            <button class="starter" data-q="Incidental 2.5 cm adrenal nodule found on a portal-venous phase CT in an adult with no cancer history. What is the current workup pathway and what densitometry thresholds apply?"><u>Abdo</u>Incidental 2.5 cm adrenal nodule — next step</button>
-            <button class="starter" data-q="When does a liver observation qualify as LR-M rather than LR-4 or LR-5 under LI-RADS, and how should I phrase that in the report?"><u>Body</u>LI-RADS: when an observation becomes LR-M</button>
-            <button class="starter" data-q="How reliable is dual-energy CT for distinguishing gout from CPPD, and what are the main sources of false-positive colour coding?"><u>MSK</u>Dual-energy CT for gout vs CPPD</button>
-          </div>
+          <p style="margin-bottom:20px">Type your question below to open a consult.</p>
           <div class="notice">
             <svg viewBox="0 0 16 16" fill="none"><circle cx="8" cy="8" r="7" stroke="#5F6E80" stroke-width="1.2"/><path d="M8 4.6v.1M8 7v4.4" stroke="#5F6E80" stroke-width="1.4" stroke-linecap="round"/></svg>
             <span>Consult answers support your judgement; they do not replace review of the images, the clinical record, or local protocol. Keep questions de-identified.</span>
@@ -452,13 +427,6 @@ var thread=document.getElementById("thread"),
 var history=[],busy=false;
 
 var R_MARK='<svg viewBox="0 0 24 24" fill="none"><path d="M7 20V4h6.2a4.4 4.4 0 0 1 .6 8.75L18 20h-3.6l-3.6-6.4H10V20H7Zm3-9.2h3.1a1.9 1.9 0 0 0 0-3.8H10v3.8Z" fill="#fff"/></svg>';
-
-document.getElementById("starters").addEventListener("click",function(e){
-  var b=e.target.closest(".starter");
-  if(!b)return;
-  input.value=b.getAttribute("data-q");
-  ask();
-});
 
 document.getElementById("clear").addEventListener("click",function(){
   history=[];thread.innerHTML="";thread.appendChild(empty);
@@ -573,138 +541,74 @@ function addDesk(){
 }
 
 /* ============================================================
-   ENGINES — each adapter takes (system, messages, wantWeb)
-   and resolves to plain text. Add another provider by adding
-   one entry here; nothing else in the page changes.
+   ENGINE — OpenRouter (OpenAI-compatible chat completions)
+   ============================================================
+   The key below is embedded in the page, which means anyone who
+   opens this file or its DevTools can read it. Fine for local
+   testing; move it behind a server-side proxy before hosting.
    ============================================================ */
-var ENGINES={
-  anthropic:{
-    model:"claude-sonnet-4-6",
-    needsKey:false,
-    web:true,
-    hint:"Runs on the key supplied by this preview environment. Self-hosting needs your own key behind a proxy.",
-    call:function(sys,msgs,web,model,key){
-      var payload={model:model,max_tokens:1200,system:sys,messages:msgs};
-      if(web)payload.tools=[{type:"web_search_20250305",name:"web_search"}];
-      return fetch("https://api.anthropic.com/v1/messages",{
-        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)
-      }).then(readJson).then(function(d){
-        return (d.content||[]).filter(function(b){return b.type==="text";})
-          .map(function(b){return b.text;}).join("\n").trim();
-      });
-    }
-  },
-  gemini:{
-    model:"gemini-2.5-flash",
-    needsKey:true,
-    web:true,
-    keyUrl:"aistudio.google.com/apikey",
-    hint:"Free tier, no card. Flash and Flash-Lite only — Pro is behind billing. Google may use free-tier prompts to improve its models.",
-    call:function(sys,msgs,web,model,key){
-      var payload={
-        systemInstruction:{parts:[{text:sys}]},
-        contents:msgs.map(function(m){
-          return {role:m.role==="assistant"?"model":"user",parts:[{text:m.content}]};
-        }),
-        generationConfig:{maxOutputTokens:1600,temperature:0.3}
-      };
-      if(web)payload.tools=[{google_search:{}}];
-      return fetch("https://generativelanguage.googleapis.com/v1beta/models/"+
-          encodeURIComponent(model)+":generateContent?key="+encodeURIComponent(key),{
-        method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)
-      }).then(readJson).then(function(d){
-        var c=(d.candidates||[])[0];
-        if(!c)return "";
-        return ((c.content&&c.content.parts)||[])
-          .map(function(p){return p.text||"";}).join("").trim();
-      });
-    }
-  },
-  groq:{
-    model:"llama-3.3-70b-versatile",
-    needsKey:true,
-    web:false,
-    keyUrl:"console.groq.com",
-    hint:"Free tier, no card, very fast. Open-weight models only and no web search — expect weaker recall of guideline editions.",
-    call:function(sys,msgs,web,model,key){
-      return openai("https://api.groq.com/openai/v1/chat/completions",sys,msgs,model,key,{});
-    }
-  },
-  openrouter:{
-    model:"openrouter/free",
-    needsKey:true,
-    web:false,
-    keyUrl:"openrouter.ai/keys",
-    hint:"Free model IDs rotate weekly, so this defaults to the auto-router rather than a fixed slug. No web search.",
-    call:function(sys,msgs,web,model,key){
-      return openai("https://openrouter.ai/api/v1/chat/completions",sys,msgs,model,key,
-        {"HTTP-Referer":location.origin||"https://rology.ai","X-Title":"Rology Consult"});
-    }
-  }
-};
+var OPENROUTER_KEY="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";
+var OPENROUTER_URL="https://openrouter.ai/api/v1/chat/completions";
+var DEFAULT_MODEL="openrouter/free";
 
-function openai(url,sys,msgs,model,key,extra){
-  var headers={"Content-Type":"application/json","Authorization":"Bearer "+key};
-  for(var k in extra)headers[k]=extra[k];
-  var body={
-    model:model,temperature:0.3,max_tokens:1600,
-    messages:[{role:"system",content:sys}].concat(msgs)
-  };
-  return fetch(url,{method:"POST",headers:headers,body:JSON.stringify(body)})
-    .then(readJson).then(function(d){
-      var c=(d.choices||[])[0];
-      return ((c&&c.message&&c.message.content)||"").trim();
-    });
-}
+var modelIn=document.getElementById("model"),
+    keyIn=document.getElementById("key"),
+    optWeb=document.getElementById("optWeb");
 
-/* one place to turn provider errors into something a human can act on */
+modelIn.value=DEFAULT_MODEL;
+keyIn.value=OPENROUTER_KEY;
+
+/* turn provider errors into something a human can act on */
 function readJson(r){
   return r.text().then(function(raw){
     var d={};
     try{d=JSON.parse(raw);}catch(e){}
     if(!r.ok){
       var msg=(d.error&&(d.error.message||d.error.type))||raw.slice(0,240)||("HTTP "+r.status);
-      if(r.status===401||r.status===403)msg="The engine rejected the key. Check it was copied whole and is still active. ("+msg+")";
-      if(r.status===429)msg="Free-tier limit reached for now. Wait for the window to reset, or switch engine in the sidebar. ("+msg+")";
-      if(r.status===404)msg="That model ID is not available on this engine. Free model slugs change often — check the provider's model list. ("+msg+")";
+      if(r.status===401||r.status===403)msg="OpenRouter rejected the key. Check it was copied whole and has not been revoked. ("+msg+")";
+      if(r.status===402)msg="This request needs credits on the OpenRouter account — free models cover chat, but web search is billed. ("+msg+")";
+      if(r.status===429)msg="OpenRouter free-tier limit reached. Wait for the window to reset, or add credits to raise the daily cap. ("+msg+")";
+      if(r.status===404)msg="That model ID is not available. Free slugs are delisted often — check openrouter.ai/models. ("+msg+")";
       throw new Error(msg);
     }
     return d;
   });
 }
 
-var providerSel=document.getElementById("provider"),
-    modelIn=document.getElementById("model"),
-    keyIn=document.getElementById("key"),
-    engHint=document.getElementById("engHint"),
-    keyWarn=document.getElementById("keyWarn"),
-    optWeb=document.getElementById("optWeb");
-
-function syncEngine(){
-  var e=ENGINES[providerSel.value];
-  modelIn.value=e.model;
-  keyIn.classList.toggle("hidden",!e.needsKey);
-  keyWarn.classList.toggle("hidden",!e.needsKey);
-  engHint.textContent=e.hint+(e.keyUrl?" Key: "+e.keyUrl:"");
-  if(!e.web){optWeb.checked=false;optWeb.disabled=true;}
-  else{optWeb.disabled=false;}
-}
-providerSel.addEventListener("change",syncEngine);
-syncEngine();
-
 function callEngine(sys,msgs,web){
-  var e=ENGINES[providerSel.value],
-      model=modelIn.value.trim()||e.model,
-      key=keyIn.value.trim();
-  if(e.needsKey&&!key){
-    return Promise.reject(new Error("This engine needs a free API key. Paste one in the sidebar, or switch back to Claude."));
-  }
-  return e.call(sys,msgs,web&&e.web,model,key).then(function(text){
-    if(!text)throw new Error("The engine returned an empty answer. Try again, or lower the answer depth.");
+  var model=modelIn.value.trim()||DEFAULT_MODEL,
+      key=keyIn.value.trim()||OPENROUTER_KEY;
+
+  if(!key)return Promise.reject(new Error("No OpenRouter key set. Paste one in the sidebar."));
+
+  var body={
+    model:model,
+    temperature:0.3,
+    max_tokens:1600,
+    messages:[{role:"system",content:sys}].concat(msgs)
+  };
+  /* OpenRouter serves search through a plugin rather than a tool block */
+  if(web)body.plugins=[{id:"web",max_results:3}];
+
+  return fetch(OPENROUTER_URL,{
+    method:"POST",
+    headers:{
+      "Content-Type":"application/json",
+      "Authorization":"Bearer "+key,
+      "HTTP-Referer":location.origin||"https://rology.ai",
+      "X-Title":"Rology Consult"
+    },
+    body:JSON.stringify(body)
+  })
+  .then(readJson)
+  .then(function(d){
+    var c=(d.choices||[])[0],
+        text=((c&&c.message&&c.message.content)||"").trim();
+    if(!text)throw new Error("OpenRouter returned an empty answer. Try again, or pick a specific model instead of the auto-router.");
     return text;
   },function(err){
     if(err instanceof TypeError){
-      throw new Error("Could not reach the engine. Some providers block direct browser calls — that request needs a small server-side proxy.");
+      throw new Error("Could not reach OpenRouter. Check the connection — if this page is opened straight from disk, the request may need a local server.");
     }
     throw err;
   });
